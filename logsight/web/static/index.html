@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LogSight</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<aside id="sidebar">
+  <div class="brand"><span class="logo">◈</span> LogSight</div>
+  <div class="side-section">
+    <div class="side-title">Файлы</div>
+    <ul id="files"></ul>
+    <label class="btn primary block" for="upload">⬆ Загрузить файл</label>
+    <input type="file" id="upload" hidden multiple>
+    <div class="row">
+      <input id="openPath" placeholder="/var/log/syslog" title="Путь к файлу на этой машине">
+      <button id="openBtn" class="btn">Открыть</button>
+    </div>
+    <button id="demoBtn" class="btn block ghost">✦ Демо-логи</button>
+  </div>
+  <div class="side-section small muted">
+    Форматы: JSON, logfmt, syslog, nginx/apache, docker/k8s, generic.<br>
+    <a href="/api/docs" target="_blank">API</a> · <a href="https://github.com/SyntaxErrorGo/logsight" target="_blank">GitHub</a>
+  </div>
+</aside>
+
+<main id="main">
+  <div id="empty" class="empty">
+    <div class="empty-icon">◈</div>
+    <h2>Загрузите лог — или нажмите «Демо-логи»</h2>
+    <p>Перетащите файл сюда. Поддерживаются .log, .txt, .json, .gz.</p>
+  </div>
+
+  <div id="app" hidden>
+    <header class="toolbar">
+      <input id="grep" placeholder="regex по строке…  (Enter)">
+      <select id="level">
+        <option value="">уровень ≥ любой</option>
+        <option>DEBUG</option><option>INFO</option><option>WARN</option><option>ERROR</option><option>CRITICAL</option>
+      </select>
+      <input id="where" placeholder="поле=значение, напр. status=500 path=/api*" title="несколько условий через пробел">
+      <input id="since" placeholder="с: 15m / 2024-01-15 10:00" class="narrow">
+      <input id="until" placeholder="по:" class="narrow">
+      <button id="apply" class="btn primary">Применить</button>
+      <button id="reset" class="btn ghost">Сброс</button>
+      <span class="spacer"></span>
+      <label class="toggle"><input type="checkbox" id="live"> <span>● live</span></label>
+      <div class="menu">
+        <button class="btn ghost">Экспорт ▾</button>
+        <div class="menu-items">
+          <a id="expMd" href="#" download="report.md">Markdown</a>
+          <a id="expJson" href="#" download="report.json">JSON</a>
+        </div>
+      </div>
+    </header>
+
+    <nav class="tabs">
+      <button data-tab="dash" class="active">Дашборд</button>
+      <button data-tab="entries">Записи <span id="entriesCount" class="pill"></span></button>
+      <button data-tab="errors">Ошибки <span id="errorsCount" class="pill red"></span></button>
+      <button data-tab="http" id="httpTab" hidden>HTTP</button>
+    </nav>
+
+    <section id="tab-dash" class="tab active">
+      <div class="kpis">
+        <div class="kpi"><div class="kpi-v" id="kEntries">–</div><div class="kpi-l">записей</div></div>
+        <div class="kpi"><div class="kpi-v red" id="kErrors">–</div><div class="kpi-l">ошибок</div></div>
+        <div class="kpi"><div class="kpi-v yellow" id="kWarns">–</div><div class="kpi-l">предупреждений</div></div>
+        <div class="kpi"><div class="kpi-v" id="kRate">–</div><div class="kpi-l">записей / мин</div></div>
+        <div class="kpi wide"><div class="kpi-v small" id="kPeriod">–</div><div class="kpi-l" id="kDuration">период</div></div>
+        <div class="kpi"><div class="kpi-v" id="kAnom">–</div><div class="kpi-l">аномалий</div></div>
+      </div>
+      <div class="card">
+        <div class="card-h">Таймлайн <span class="muted" id="tlInfo"></span><span class="muted hint">— клик по столбцу сужает период</span></div>
+        <canvas id="timeline" height="180"></canvas>
+        <div id="legend" class="legend"></div>
+      </div>
+      <div class="grid2">
+        <div class="card"><div class="card-h">Уровни</div><div id="levels"></div></div>
+        <div class="card"><div class="card-h">Аномалии</div><ul id="anomalies" class="anom"></ul></div>
+      </div>
+      <div class="grid2">
+        <div class="card"><div class="card-h">Топ сообщений (шаблоны)</div><table id="topMessages" class="tbl"></table></div>
+        <div class="card"><div class="card-h">Источники</div><div id="sources"></div><div class="card-h mt">Форматы</div><div id="formats" class="chips"></div></div>
+      </div>
+    </section>
+
+    <section id="tab-entries" class="tab">
+      <div class="card">
+        <div class="entries-head">
+          <span id="entriesInfo" class="muted"></span>
+          <span class="spacer"></span>
+          <label class="muted">сортировка <select id="order"><option value="asc">старые → новые</option><option value="desc">новые → старые</option></select></label>
+          <button id="prev" class="btn ghost">‹</button><span id="pageInfo" class="muted"></span><button id="next" class="btn ghost">›</button>
+        </div>
+        <table id="entries" class="tbl entries"><thead><tr><th>№</th><th>время</th><th>уровень</th><th>источник</th><th>сообщение</th></tr></thead><tbody></tbody></table>
+      </div>
+    </section>
+
+    <section id="tab-errors" class="tab">
+      <div class="card"><div class="card-h">Топ ошибок по шаблону <span class="muted hint">— клик по строке фильтрует записи</span></div><table id="topErrors" class="tbl"></table></div>
+      <div class="card" id="excCard" hidden><div class="card-h">Исключения</div><div id="exceptions"></div></div>
+    </section>
+
+    <section id="tab-http" class="tab">
+      <div class="kpis" id="httpKpis"></div>
+      <div class="grid2">
+        <div class="card"><div class="card-h">Коды ответа</div><canvas id="statusChart" height="160"></canvas></div>
+        <div class="card"><div class="card-h">Латентность</div><div id="latency"></div></div>
+      </div>
+      <div class="grid2">
+        <div class="card"><div class="card-h">Топ путей</div><table id="topPaths" class="tbl"></table></div>
+        <div class="card"><div class="card-h">Топ клиентов (IP)</div><table id="topIps" class="tbl"></table></div>
+      </div>
+      <div class="card"><div class="card-h">Самые медленные запросы</div><table id="slowest" class="tbl"></table></div>
+    </section>
+  </div>
+
+  <aside id="drawer" hidden>
+    <div class="drawer-h"><b>Запись <span id="dLine"></span></b><span class="spacer"></span><button id="dClose" class="btn ghost">✕</button></div>
+    <div id="dMeta" class="chips"></div>
+    <pre id="dRaw"></pre>
+    <div class="card-h">Контекст (±10 записей)</div>
+    <div id="dContext" class="context"></div>
+  </aside>
+</main>
+<div id="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
